@@ -1,0 +1,91 @@
+trigger:
+  branches:
+    include:
+      - dev
+      - test
+      - main
+
+pr: none
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - ${{ if eq(variables['Build.SourceBranchName'], 'main') }}:
+    - group: 'DeploymentVariableGroup-main'
+
+  - ${{ elseif eq(variables['Build.SourceBranchName'], 'dev') }}:
+    - group: 'DeploymentVariableGroup-dev'
+
+  - ${{ elseif eq(variables['Build.SourceBranchName'], 'test') }}:
+    - group: 'DeploymentVariableGroup-test'
+
+stages:
+- stage: Test
+  displayName: Run Tests
+  jobs:
+  - job: BackendTests
+    displayName: Run Backend Tests
+    steps:
+    - task: UsePythonVersion@0
+      inputs:
+        versionSpec: '3.12'
+      displayName: 'Use Python 3.12'
+    
+    - script: |
+        echo "Installing backend dependencies..."
+        cd back
+        pip install --upgrade pip
+        pip install -r src/requirements.txt
+      displayName: 'Install Backend Dependencies'
+    
+    - script: |
+        echo "Running backend tests..."
+        cd back
+        python -m pytest tests/ -v --tb=short
+      displayName: 'Run Backend Tests'
+      continueOnError: false
+
+- stage: BuildAndPush
+  displayName: Build and Push Docker Images
+  dependsOn: 
+  - Test
+  jobs:
+  - job: BuildPush
+    displayName: Build and Push Frontend + Backend
+    steps:
+    - script: |
+        echo "Building react app image..."
+        docker build --build-arg VITE_API_URL=$(VITE_API_URL) --build-arg VITE_FIREBASE_API_KEY=$(VITE_FIREBASE_API_KEY) --build-arg VITE_FIREBASE_AUTH_DOMAIN=$(VITE_FIREBASE_AUTH_DOMAIN) --build-arg VITE_FIREBASE_PROJECT_ID=$(VITE_FIREBASE_PROJECT_ID) --build-arg VITE_FIREBASE_STORAGE_BUCKET=$(VITE_FIREBASE_STORAGE_BUCKET) --build-arg VITE_FIREBASE_MESSAGING_SENDER_ID=$(VITE_FIREBASE_MESSAGING_SENDER_ID) --build-arg VITE_FIREBASE_APP_ID=$(VITE_FIREBASE_APP_ID) -f ./front/Dockerfile -t $(acrName)/front:$(Build.BuildId) ./front
+        echo "Logging in..."
+        echo "$(DEV_ACR_PASSWORD)" | docker login $(acrName) -u "$(DEV_ACR_USERNAME)" --password-stdin
+        echo "Pushing react app image..."
+        docker push $(acrName)/front:$(Build.BuildId)
+      displayName: 'Build and Push React App Docker Image'
+      env:
+        DEV_ACR_USERNAME: $(DEV_ACR_USERNAME)
+        DEV_ACR_PASSWORD: $(DEV_ACR_PASSWORD)
+    
+    - script: |
+        echo "Building Flask backend image..."
+        docker build -f ./back/Dockerfile -t $(acrName)/backend:$(Build.BuildId) ./back
+        echo "Logging in..."
+        echo "$(DEV_ACR_PASSWORD)" | docker login $(acrName) -u "$(DEV_ACR_USERNAME)" --password-stdin
+        echo "Pushing Flask backend image..."
+        docker push $(acrName)/backend:$(Build.BuildId)
+      displayName: 'Build and Push Flask Backend Docker Image'
+      env:
+        DEV_ACR_USERNAME: $(DEV_ACR_USERNAME) 
+        DEV_ACR_PASSWORD: $(DEV_ACR_PASSWORD)
+
+- stage: Deploy
+  displayName: Pull From Azure Container Registry and Deploy to Azure Container Apps
+  dependsOn: 
+  - BuildAndPush
+  jobs:
+  - job: DeployJob
+    steps:
+    # Deploy React App
+    - template: 'pipeline_templates/deploy.yml'
+      parameters:
+        serviceConnectionName: $(armServiceConnection)

@@ -1,0 +1,81 @@
+trigger: none
+
+pr:
+  branches:
+    include:
+      - dev
+      - test
+      - main
+
+stages:
+  - stage: ValidatePR
+    jobs:
+      - job: CheckBranchFlow
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - script: |
+              echo "Checking PR source/target..."
+              echo "Target branch: $(System.PullRequest.TargetBranch)"
+              echo "Source branch: $(System.PullRequest.SourceBranch)"
+            displayName: "Show PR info"
+
+          # Rule 1: PRs into dev must come from feature/*
+          - script: |
+              echo "Allowed: feature/* → dev"
+            displayName: "Check feature → dev"
+            condition: >
+              and(
+              eq(variables['System.PullRequest.TargetBranch'], 'dev'),
+              startsWith(variables['System.PullRequest.SourceBranch'], 'feature/')
+              )
+
+          - script: |
+              echo "ERROR: Only branches starting with feature/* can be merged into dev."
+              exit 1
+            displayName: "Block invalid → dev"
+            condition: > 
+              and(
+              eq(variables['System.PullRequest.TargetBranch'], 'dev'),
+              not(startsWith(variables['System.PullRequest.SourceBranch'], 'feature/'))
+              )
+
+          # Rule 2: PRs into test must come from dev
+          - script: |
+              echo "Allowed: dev → test"
+            displayName: "Check dev → test"
+            condition: >
+              and(
+              eq(variables['System.PullRequest.TargetBranch'], 'test'),
+              eq(variables['System.PullRequest.SourceBranch'], 'dev')
+              )
+
+          - script: |
+              echo "ERROR: Only dev can be merged into test."
+              exit 1
+            displayName: "Block invalid → test"
+            condition: >
+              and(
+              eq(variables['System.PullRequest.TargetBranch'], 'test'),
+              ne(variables['System.PullRequest.SourceBranch'], 'dev')
+              )
+
+          #   Rule 3: PRs into main must come from test
+          - script: |
+              echo "Allowed: test → main"
+            displayName: "Check test → main"
+            condition: >
+              and(
+              eq(variables['System.PullRequest.TargetBranch'], 'main'),
+              eq(variables['System.PullRequest.SourceBranch'], 'test')
+              )
+
+          - script: |
+              echo "ERROR: Only test can be merged into main."
+              exit 1
+            displayName: "Block invalid → main"
+            condition: >
+              and(
+              eq(variables['System.PullRequest.TargetBranch'], 'main'),
+              ne(variables['System.PullRequest.SourceBranch'], 'test')
+              )

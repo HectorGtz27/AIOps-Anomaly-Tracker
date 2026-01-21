@@ -1,0 +1,86 @@
+# Test.yml
+
+resources:
+  pipelines:
+    - pipeline: checkpr
+      source: Check-PR
+      trigger:
+        branches:
+          include:
+            - dev
+            - test
+            - main
+
+trigger: none
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+stages:
+  - stage: Test
+    displayName: "Run Backend Tests"
+    jobs:
+
+    # Run Unit Tests -> from feature to dev
+      - job: UnitTests
+        displayName: "Run Unit Tests (feature -> dev)"
+        condition: and(succeeded(), eq(variables['resources.pipeline.checkpr.targetBranch'], 'dev'))
+
+        steps:
+          - checkout: self
+          - task: UsePythonVersion@0
+            inputs: 
+              versionSpec: '3.12'
+          - script: |
+              cd back
+              pip install -r requirements.txt
+              pip install pytest
+              pytest tests/unit_tests_dev.py --junitxml=test-results.xml --disable-warnings -q
+            displayName: Run Unit Tests (feature -> dev)
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs: 
+              testResultsFiles: '**/test-results.xml'
+              testRunTitle: 'Unit Tests'
+
+    # Run Smoke Tests -> from dev to main
+      - job: SmokeTestsDevToTest
+        displayName: "Run Smoke Tests (dev -> test)"
+        condition: and(succeeded(),eq(variables['resources.pipeline.checkpr.targetBranch'], 'test'))
+        steps:
+          - checkout: self
+          - task: UsePythonVersion@0
+            inputs: 
+              versionSpec: '3.12'
+          - script: |
+              cd back
+              pip install -r requirements.txt
+              pip install pytest
+              pytest tests/smoke_tests_test.py --junitxml=test-results.xml --disable-warnings -q
+            displayName: "Run Smoke Tests (dev -> test)"
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFiles: '**/test-results.xml'
+              testRunTitle: 'Smoke Tests (Dev→Test)'
+
+    # Run Smoke Tests -> from test to main 
+      - job: SmokeTestsDevToMain
+        condition: and(succeeded(), eq(variables['resources.pipeline.checkpr.targetBranch'], 'main'))
+        steps:
+          - checkout: self
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.12'
+          - script: |
+              cd back
+              pip install -r requirements.txt
+              pip install pytest
+              pytest tests/smoke_tests_main.py --junitxml=test-results.xml --disable-warnings -q
+            displayName: "Run Smoke Tests (test -> main)"
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs: 
+             testResultsFiles: '**/test-results.xml'
+             testRunTitle: 'Smoke Tests (Test→Main)' 
+

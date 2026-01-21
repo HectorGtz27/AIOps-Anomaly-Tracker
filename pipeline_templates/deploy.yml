@@ -1,0 +1,21 @@
+parameters:
+- name: serviceConnectionName
+  type: string
+
+steps:
+  - task: AzureContainerApps@1
+    displayName: 'Deploy react app on $(environment) environment'
+    inputs:
+      azureSubscription: ${{ parameters.serviceConnectionName }}
+      resourceGroup: '$(resourceGroup)'
+      containerAppName: '$(acaNameReact)'
+      imageToDeploy: '$(acrName)/front:$(Build.BuildId)'
+      containerAppEnvironment: '$(containerAppEnvironment)'
+  - task: AzureContainerApps@1
+    displayName: 'Deploy Flask Backend on $(environment) environment'
+    inputs:
+      azureSubscription: ${{ parameters.serviceConnectionName }}
+      resourceGroup: '$(resourceGroup)'
+      containerAppName: '$(acaNameBackend)'
+      imageToDeploy: '$(acrName)/backend:$(Build.BuildId)'
+      containerAppEnvironment: '$(containerAppEnvironment)'
